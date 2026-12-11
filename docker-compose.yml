@@ -1,0 +1,68 @@
+name: rutamaya
+
+services:
+  # -------------------------------------------------------------------
+  # Base de datos PostgreSQL. Los scripts de ./db se ejecutan en orden
+  # alfabético la primera vez que se crea el volumen:
+  #   01_schema.sql -> 02_triggers.sql -> seed.sql
+  # -------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: rutamaya-db
+    environment:
+      POSTGRES_DB: rutamaya
+      POSTGRES_USER: rutamaya
+      POSTGRES_PASSWORD: rutamaya
+      TZ: America/Merida
+    command: ["postgres", "-c", "timezone=America/Merida", "-c", "log_timezone=America/Merida"]
+    volumes:
+      - ./db/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/02_triggers.sql:/docker-entrypoint-initdb.d/02_triggers.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rutamaya -d rutamaya"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # -------------------------------------------------------------------
+  # API REST (imagen propia construida desde ./api/Dockerfile)
+  # -------------------------------------------------------------------
+  api:
+    build: ./api
+    image: rutamaya-api:1.0
+    container_name: rutamaya-api
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGUSER: rutamaya
+      PGPASSWORD: rutamaya
+      PGDATABASE: rutamaya
+      PORT: 3000
+      TZ: America/Merida
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3001:3000"
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------
+  # Frontend (imagen propia: Nginx + archivos estáticos + proxy /api)
+  # -------------------------------------------------------------------
+  frontend:
+    build: ./frontend
+    image: rutamaya-frontend:1.0
+    container_name: rutamaya-frontend
+    depends_on:
+      - api
+    ports:
+      - "8090:80"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+

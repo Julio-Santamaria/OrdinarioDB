@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RutaMaya · Terminal de Autobuses</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e5e5b'/><path d='M8 22V11a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v11' stroke='white' stroke-width='2.4' fill='none'/><circle cx='11.5' cy='23' r='2' fill='white'/><circle cx='20.5' cy='23' r='2' fill='white'/></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M8 22V11a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v11M8 16h16" stroke="#fff" stroke-width="2.2" fill="none"/><circle cx="11.5" cy="23" r="2" fill="#fff"/><circle cx="20.5" cy="23" r="2" fill="#fff"/></svg>
+      <div>
+        <strong>RutaMaya</strong>
+        <span>Terminal de Autobuses del Sureste</span>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="comprar" role="tab">Comprar boletos</button>
+      <button class="tab" data-tab="misboletos" role="tab">Mis boletos</button>
+      <button class="tab" data-tab="operacion" role="tab">Operación</button>
+      <button class="tab" data-tab="equipaje" role="tab">Equipaje</button>
+    </nav>
+    <div class="status" id="apiStatus" title="Estado de la API"><span class="dot"></span><span class="lbl">Conectando…</span></div>
+    <button class="btn ghost sm" id="toggleLog" title="Mostrar u ocultar el registro de respuestas">Registro API <span class="count" id="logCount">0</span></button>
+  </header>
+
+  <div class="layout">
+    <main id="main">
+
+      <!-- ============================ COMPRAR ============================ -->
+      <section class="view active" id="view-comprar">
+        <div class="hero">
+          <h1>¿A dónde viajas?</h1>
+          <p>Compra tu boleto por tramo: puedes viajar sólo una parte de la ruta y tu asiento queda libre para el resto del trayecto.</p>
+          <form class="search" id="formBuscar">
+            <label><span>Origen</span><select id="selOrigen" required></select></label>
+            <button type="button" class="swap" id="btnSwap" title="Intercambiar origen y destino" aria-label="Intercambiar">⇄</button>
+            <label><span>Destino</span><select id="selDestino" required></select></label>
+            <label><span>Fecha de salida</span><input type="date" id="inpFecha"></label>
+            <button class="btn primary lg" type="submit">Buscar corridas</button>
+          </form>
+        </div>
+
+        <div class="steps" id="steps">
+          <div class="step active" data-step="1"><b>1</b> Corrida</div>
+          <div class="step" data-step="2"><b>2</b> Asiento y pasajero</div>
+          <div class="step" data-step="3"><b>3</b> Boleto</div>
+        </div>
+
+        <div id="buyStep1">
+          <div id="resultados" class="results"><div class="empty">Elige origen y destino para ver las corridas disponibles. Deja la fecha vacía para ver todas.</div></div>
+        </div>
+
+        <div id="buyStep2" hidden>
+          <button class="btn link" id="btnVolverResultados">← Cambiar corrida</button>
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-h">
+                <h3>Elige tu asiento</h3>
+                <label class="switch" title="Permite seleccionar asientos ocupados para comprobar el bloqueo del trigger trg_before_boleto_traslape">
+                  <input type="checkbox" id="chkModoPrueba"> <span>Modo prueba de trigger</span>
+                </label>
+              </div>
+              <div id="seatMapCompra"></div>
+              <div class="legend">
+                <span><i class="seat-i libre"></i>Libre</span>
+                <span><i class="seat-i parcial"></i>Vendido en otro tramo (libre en el tuyo)</span>
+                <span><i class="seat-i ocupado"></i>Ocupado en tu tramo</span>
+                <span><i class="seat-i sel"></i>Tu selección</span>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Resumen del viaje</h3>
+              <div id="resumenViaje"></div>
+              <form id="formPasajero" class="form">
+                <div class="row-2">
+                  <label>Nombre(s)<input name="nombre" required maxlength="60" autocomplete="given-name"></label>
+                  <label>Apellidos<input name="apellidos" required maxlength="80" autocomplete="family-name"></label>
+                </div>
+                <div class="row-2">
+                  <label>Correo (opcional)<input name="email" type="email" maxlength="120" autocomplete="email"></label>
+                  <label>Teléfono (opcional)<input name="telefono" maxlength="20" autocomplete="tel"></label>
+                </div>
+                <div class="row-2">
+                  <label>Tipo de pasajero<select name="codigo_descuento" id="selDescuento"></select></label>
+                  <label>Forma de pago<select name="metodo_pago">
+                    <option value="EFECTIVO">Efectivo en taquilla</option>
+                    <option value="TARJETA">Tarjeta (terminal física)</option>
+                    <option value="TRANSFERENCIA">Transferencia</option>
+                  </select></label>
+                </div>
+                <div class="total" id="totalCompra"></div>
+                <button class="btn primary lg block" type="submit" id="btnComprar" disabled>Selecciona un asiento</button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <div id="buyStep3" hidden>
+          <div id="ticketComprado"></div>
+        </div>
+      </section>
+
+      <!-- ============================ MIS BOLETOS ============================ -->
+      <section class="view" id="view-misboletos">
+        <div class="page-h">
+          <div>
+            <h2>Mis boletos</h2>
+            <p class="muted">Consulta, cambia de asiento o tramo, cancela o documenta equipaje.</p>
+          </div>
+          <form class="inline" id="formBuscarBoleto">
+            <input id="inpFolio" placeholder="Folio (RM-XXXXXX) o número de boleto" required>
+            <button class="btn primary">Buscar</button>
+          </form>
+        </div>
+        <div id="detalleBoleto"><div class="empty">Ingresa el folio que aparece en tu boleto.</div></div>
+      </section>
+
+      <!-- ============================ OPERACIÓN ============================ -->
+      <section class="view" id="view-operacion">
+        <div class="page-h">
+          <div>
+            <h2>Operación de corridas</h2>
+            <p class="muted">Programación, asignación de flotilla, conductores y andenes.</p>
+          </div>
+          <button class="btn ghost" id="btnRefrescarCorridas">↻ Actualizar</button>
+        </div>
+
+        <details class="card guide">
+          <summary>Guía rápida: cómo provocar cada trigger</summary>
+          <ol>
+            <li><b>trg_before_boleto_traslape</b> — vende el asiento 5 del tramo 1→2 y luego del 2→4 (se permiten). Intenta 1→3 con el mismo asiento (activa “Modo prueba de trigger” en la compra): se rechaza.</li>
+            <li><b>trg_before_asignar_conductor</b> — asigna a <i>Ricardo Chi Poot</i> (licencia vencida); asigna el mismo conductor a dos corridas que se crucen; o a una corrida que salga menos de 8 h después de que llegue la otra.</li>
+            <li><b>trg_before_asignar_anden</b> — el andén 1 de Mérida tiene cupo 1: programa dos corridas que salgan de Mérida a la misma hora y reserva ese andén para ambas.</li>
+            <li><b>trg_after_update_equipaje</b> — en Equipaje marca una pieza como ENTREGADO con un talón incorrecto: se bloquea. Con el talón correcto se entrega y todo queda en el historial.</li>
+            <li><b>trg_after_itinerario_real</b> — en el itinerario registra la salida real de Mérida (la corrida pasa a EN RUTA y el equipaje a EN TRÁNSITO); registra cada llegada (el equipaje de quien baja ahí pasa a DESCARGADO); al llegar al destino la corrida queda FINALIZADA y los boletos USADO.</li>
+            <li><b>Cambio de horario</b> — en Mis boletos mueve un boleto a otra corrida con el mismo origen y destino; si eliges un asiento ocupado en la nueva corrida (modo prueba), <b>trg_before_boleto_traslape</b> lo rechaza.</li>
+            <li><b>trg_after_cancelar_corrida</b> — cancela una corrida con boletos, conductores, andén y equipaje: verás el antes/después de cada recurso.</li>
+          </ol>
+        </details>
+
+        <div class="grid-ops">
+          <div class="card">
+            <h3>Programar corrida <span class="ep">POST /api/corridas</span></h3>
+            <form id="formCorrida" class="form">
+              <label>Ruta<select name="id_ruta" id="selRutaNueva" required></select></label>
+              <div class="ruta-preview" id="rutaPreview"></div>
+              <label>Tipo de servicio<select name="id_tipo_servicio" id="selServicioNuevo" required></select></label>
+              <label>Autobús<select name="id_autobus" id="selBusNuevo" required></select></label>
+              <label>Salida programada<input type="datetime-local" name="fecha_hora_salida_prog" id="inpSalidaNueva" required></label>
+              <button class="btn primary block">Programar corrida</button>
+            </form>
+          </div>
+          <div class="card">
+            <div class="card-h">
+              <h3>Corridas</h3>
+              <select id="filtroEstado" class="sm">
+                <option value="">Todos los estados</option>
+                <option>PROGRAMADA</option><option>EN_RUTA</option><option>FINALIZADA</option><option>CANCELADA</option>
+              </select>
+            </div>
+            <div class="table-wrap"><table class="table" id="tablaCorridas"></table></div>
+          </div>
+        </div>
+        <div id="detalleCorrida"></div>
+      </section>
+
+      <!-- ============================ EQUIPAJE ============================ -->
+      <section class="view" id="view-equipaje">
+        <div class="page-h">
+          <div>
+            <h2>Equipaje en bodega</h2>
+            <p class="muted">Seguimiento por talón: documentado → en tránsito → descargado → entregado.</p>
+          </div>
+          <form class="inline" id="formBuscarEquipaje">
+            <input id="inpTalon" placeholder="Talón (TAL-…) o vacío para ver todos">
+            <button class="btn primary">Buscar</button>
+          </form>
+        </div>
+        <div class="grid-2 wide-left">
+          <div class="card"><div class="table-wrap"><table class="table" id="tablaEquipaje"></table></div></div>
+          <div id="detalleEquipaje"><div class="card empty">Selecciona una pieza para ver su historial y cambiar su estado.</div></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ============================ REGISTRO DE RESPUESTAS ============================ -->
+    <aside class="logpanel" id="logPanel">
+      <div class="log-h">
+        <strong>Respuestas de la API</strong>
+        <button class="btn link sm" id="btnLimpiarLog">Limpiar</button>
+      </div>
+      <p class="muted sm">Cada llamada muestra su resultado. En rojo, los bloqueos lanzados por triggers (RAISE EXCEPTION).</p>
+      <div id="logList"></div>
+    </aside>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <dialog id="modal"><div id="modalBody"></div></dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
